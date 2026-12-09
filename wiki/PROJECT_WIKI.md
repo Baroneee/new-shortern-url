@@ -9,12 +9,12 @@ flowchart LR
     Client[Ứng dụng web / di động] --> Server[internal/server<br/>Định tuyến Gin và JWT middleware]
     Server --> Handler[internal/app/handler<br/>Tiếp nhận HTTP và trả response]
     Handler --> Service[internal/app/service<br/>Ca sử dụng và quy tắc nghiệp vụ]
-    Service --> Repository[internal/app/repository<br/>GORM adapter triển khai port của service]
+    Service --> Repository[internal/app/repository<br/>GORM adapter implements service ports]
     Repository --> PostgreSQL[(PostgreSQL)]
-    Main[cmd/api<br/>điểm lắp ghép phụ thuộc] -. lắp ghép .-> Server
-    Main -. lắp ghép .-> Handler
-    Main -. lắp ghép .-> Service
-    Main -. lắp ghép .-> Repository
+    Main[cmd/api<br/>composition root] -. wires .-> Server
+    Main -. wires .-> Handler
+    Main -. wires .-> Service
+    Main -. wires .-> Repository
     Server --> Auth[internal/auth<br/>JWT RSA]
     Service --> Auth
 ```
@@ -51,7 +51,7 @@ Swagger là tài liệu/thử API, không phải lớp xử lý request. GORM `A
 
 ```mermaid
 erDiagram
-    users ||--o{ short_links :
+    users ||--o{ short_links : links
 
     users {
         uuid id PK
@@ -60,7 +60,7 @@ erDiagram
         varchar display_name
         varchar username UK
         varchar email UK
-        text password "chi luu BCrypt hash"
+        text password "BCrypt hash"
         varchar role "user/admin"
     }
 
@@ -200,10 +200,10 @@ Flow tổng hợp nằm ở [mục 4.1](#41-luồng-register-login-request-authe
 ```mermaid
 sequenceDiagram
     participant C as Ứng dụng
-    participant M as Middleware JWT
-    participant H as Handler người dùng
-    participant S as Service người dùng
-    participant R as Repository người dùng
+    participant M as JWT middleware
+    participant H as User handler
+    participant S as User service
+    participant R as User repository
     participant D as PostgreSQL
 
     C->>M: GET hoặc PUT /v1/self/info kèm Bearer JWT
@@ -223,10 +223,10 @@ GET trả user hiện tại; password bị ẩn khỏi JSON. PUT yêu cầu ít 
 ```mermaid
 sequenceDiagram
     participant C as Ứng dụng
-    participant M as Middleware xác thực
-    participant H as Handler
-    participant S as Service
-    participant R as Repository
+    participant M as Auth middleware
+    participant H as Link handler
+    participant S as Link service
+    participant R as Short-link repository
     participant D as PostgreSQL
 
     C->>M: GET /v1/links kèm Bearer JWT và bộ lọc
@@ -235,22 +235,22 @@ sequenceDiagram
     D-->>M: Danh tính user và role
     M->>H: Đưa danh tính vào request context
     H->>H: Đọc và kiểm tra query parameters
-    H->>S: Search với bộ lọc và danh tính
-    S->>S: Chuẩn hóa bộ lọc và phân trang
+    H->>S: Search với filter và identity
+    S->>S: Chuẩn hóa filter và pagination
     S->>R: Search(input)
     alt Role user
         R->>D: Chỉ lấy link của user này
     else Role admin
         R->>D: Tìm link của mọi user
     end
-    R->>D: Áp dụng bộ lọc code, label và URL
+    R->>D: Áp dụng filter code, label và URL
     R->>D: Đếm tổng số dòng khớp
     R->>D: Sắp xếp và áp dụng limit, offset
-    D-->>R: Trang hiện tại và tổng số dòng
-    R-->>S: Các dòng dữ liệu và tổng số
-    S->>S: Tính tổng số trang
-    S-->>H: Kết quả và thông tin phân trang
-    H-->>C: Phản hồi JSON
+    D-->>R: Trang hiện tại và total
+    R-->>S: Các dòng dữ liệu và total
+    S->>S: Tính totalPages
+    S-->>H: Kết quả và pagination metadata
+    H-->>C: JSON response
 ```
 
 Query có ba filter độc lập: `code`, `label`, `url`. Search là substring, case-insensitive (`ILIKE '%term%'`), không phải full-text search và không tìm toàn bộ cột. Các filter kết hợp bằng AND. Query rỗng trả trang mặc định. User chỉ nhận link mình sở hữu; admin nhận link mọi user. Search hiện có thể trả link đã hết hạn.
@@ -262,10 +262,10 @@ Pagination hiện là offset-based: `offset = (page - 1) * pageSize`; size mặc
 ```mermaid
 sequenceDiagram
     participant C as Ứng dụng
-    participant M as Middleware JWT
-    participant H as Handler liên kết
-    participant S as Service liên kết
-    participant R as Repository liên kết
+    participant M as JWT middleware
+    participant H as Link handler
+    participant S as Link service
+    participant R as Short-link repository
     participant D as PostgreSQL
 
     C->>M: GET /v1/links/redirect/{code} kèm Bearer JWT
