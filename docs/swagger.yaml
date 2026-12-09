@@ -1,0 +1,470 @@
+basePath: /
+definitions:
+  handler.createLinkRequest:
+    properties:
+      customCode:
+        maxLength: 64
+        type: string
+      expireTime:
+        maximum: 604800
+        minimum: 0
+        type: integer
+      label:
+        maxLength: 100
+        type: string
+      url:
+        type: string
+    required:
+    - url
+    type: object
+  handler.loginRequest:
+    properties:
+      password:
+        minLength: 8
+        type: string
+      username:
+        type: string
+    required:
+    - password
+    - username
+    type: object
+  handler.registerRequest:
+    properties:
+      display_name:
+        maxLength: 100
+        minLength: 1
+        type: string
+      email:
+        maxLength: 254
+        type: string
+      password:
+        minLength: 8
+        type: string
+      username:
+        maxLength: 64
+        minLength: 1
+        type: string
+    required:
+    - display_name
+    - email
+    - password
+    - username
+    type: object
+  handler.updateLinkRequest:
+    properties:
+      code:
+        maxLength: 64
+        type: string
+      label:
+        maxLength: 100
+        type: string
+    type: object
+  handler.updateSelfRequest:
+    properties:
+      display_name:
+        maxLength: 100
+        minLength: 1
+        type: string
+      email:
+        maxLength: 254
+        type: string
+    type: object
+  model.ShortLink:
+    properties:
+      code:
+        type: string
+      createdAt:
+        type: string
+      expiresAt:
+        type: string
+      id:
+        type: string
+      isCustom:
+        type: boolean
+      label:
+        type: string
+      originalUrl:
+        type: string
+      userId:
+        type: string
+    type: object
+  service.LinkPagination:
+    properties:
+      page:
+        type: integer
+      pageSize:
+        type: integer
+      total:
+        type: integer
+      totalPages:
+        type: integer
+    type: object
+  service.LinkSearchResult:
+    properties:
+      data:
+        items:
+          $ref: '#/definitions/model.ShortLink'
+        type: array
+      pagination:
+        $ref: '#/definitions/service.LinkPagination'
+    type: object
+host: localhost:8081
+info:
+  contact: {}
+  description: API for creating and managing short URLs.
+  title: Shorten URL API
+  version: "1.0"
+paths:
+  /v1/links:
+    get:
+      description: Users see only their own links. Admins see links from all users.
+        Filters use case-insensitive partial matches.
+      parameters:
+      - default: 1
+        description: 1-based page number
+        in: query
+        name: page
+        type: integer
+      - default: 20
+        description: Results per page (1-100)
+        in: query
+        name: pageSize
+        type: integer
+      - description: Filter by short-link code
+        in: query
+        name: code
+        type: string
+      - description: Filter by label
+        in: query
+        name: label
+        type: string
+      - description: Filter by original URL
+        in: query
+        name: url
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/service.LinkSearchResult'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Search short links
+      tags:
+      - links
+  /v1/links/{code}:
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: Current short-link code
+        in: path
+        name: code
+        required: true
+        type: string
+      - description: New code and/or label
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handler.updateLinkRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Update an owned short link
+      tags:
+      - links
+  /v1/links/redirect/{code}:
+    get:
+      parameters:
+      - description: Short-link code
+        in: path
+        name: code
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "302":
+          description: Redirect to the original URL
+          schema:
+            type: string
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Redirect a short link
+      tags:
+      - links
+  /v1/links/shorten:
+    post:
+      consumes:
+      - application/json
+      description: Requires a valid Bearer token. Links are stored in PostgreSQL and
+        owned by the authenticated user.
+      parameters:
+      - description: Link details
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handler.createLinkRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Create a short link
+      tags:
+      - links
+  /v1/self/info:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Get the current user
+      tags:
+      - users
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: Profile fields to update
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handler.updateSelfRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Update the current user's profile
+      tags:
+      - users
+  /v1/users/login:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Login credentials
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handler.loginRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Login
+      tags:
+      - users
+  /v1/users/logout:
+    post:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Logout
+      tags:
+      - users
+  /v1/users/register:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Account details
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handler.registerRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Register a user
+      tags:
+      - users
+securityDefinitions:
+  BearerAuth:
+    description: 'Enter a JWT as: Bearer <token>'
+    in: header
+    name: Authorization
+    type: apiKey
+swagger: "2.0"
