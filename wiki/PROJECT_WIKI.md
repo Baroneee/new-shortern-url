@@ -51,7 +51,7 @@ Swagger là tài liệu/thử API, không phải lớp xử lý request. GORM `A
 
 ```mermaid
 erDiagram
-    users ||--o{ short_links : sở hữu
+    users ||--o{ short_links :
 
     users {
         uuid id PK
