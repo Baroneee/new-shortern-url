@@ -222,35 +222,35 @@ GET trả user hiện tại; password bị ẩn khỏi JSON. PUT yêu cầu ít 
 
 ```mermaid
 sequenceDiagram
-    participant C as Web/Mobile
-    participant M as JWT middleware
-    participant H as Link handler
-    participant S as Link service
-    participant R as Short-link repository
+    participant C as Client
+    participant M as Auth middleware
+    participant H as Handler
+    participant S as Service
+    participant R as Repository
     participant D as PostgreSQL
 
-    C->>M: GET /v1/links?page=...&pageSize=...&code=...&label=...&url=... + Bearer
-    M->>M: Validate JWT và kiểm tra revoked_tokens
-    M->>D: Load user hiện tại và role
-    D-->>M: userID + role
-    M->>H: Đặt userID/role vào context
-    H->>H: Bind query; default page=1, pageSize=20; validate bounds
-    H->>S: Search(filters, page, userID, role)
-    S->>S: Trim filter; chuẩn hóa pagination
+    C->>M: GET links with bearer token and filters
+    M->>M: Validate token and check revocation
+    M->>D: Read current user and role
+    D-->>M: User identity and role
+    M->>H: Pass identity in request context
+    H->>H: Parse and validate query parameters
+    H->>S: Search with filters and identity
+    S->>S: Normalize filters and pagination
     S->>R: Search(input)
-    alt role là user
-        R->>D: WHERE user_id = userID
-    else role là admin
-        R->>D: Không thêm user_id scope
+    alt User role
+        R->>D: Restrict rows to this user
+    else Admin role
+        R->>D: Search across all users
     end
-    R->>D: AND các filter code/label/original_url bằng ILIKE
-    R->>D: COUNT toàn bộ kết quả đã scope/filter
-    R->>D: ORDER BY created_at DESC, id DESC, LIMIT, OFFSET
-    D-->>R: Kết quả trang + total
-    R-->>S: Rows + total
-    S->>S: Tính totalPages
-    S-->>H: Data + pagination
-    H-->>C: 200 JSON; lỗi input 400, DB 500, auth 401
+    R->>D: Apply code, label, and URL filters
+    R->>D: Count matching rows
+    R->>D: Sort and apply limit and offset
+    D-->>R: Current page and total count
+    R-->>S: Rows and total
+    S->>S: Calculate total pages
+    S-->>H: Results and pagination metadata
+    H-->>C: JSON response
 ```
 
 Query có ba filter độc lập: `code`, `label`, `url`. Search là substring, case-insensitive (`ILIKE '%term%'`), không phải full-text search và không tìm toàn bộ cột. Các filter kết hợp bằng AND. Query rỗng trả trang mặc định. User chỉ nhận link mình sở hữu; admin nhận link mọi user. Search hiện có thể trả link đã hết hạn.
