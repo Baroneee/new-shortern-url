@@ -6,16 +6,16 @@ API cung cấp tài khoản, xác thực JWT, hồ sơ người dùng, quản l�
 
 ```mermaid
 flowchart LR
-    Client[Web / Mobile] --> Server[internal/server<br/>Gin routes + JWT middleware]
-    Server --> Handler[internal/app/handler<br/>HTTP binding + response]
-    Handler --> Service[internal/app/service<br/>use cases + business rules]
-    Service --> Repository[internal/app/repository<br/>GORM adapters implement service ports]
+    Client[Ứng dụng web / di động] --> Server[internal/server<br/>Định tuyến Gin và JWT middleware]
+    Server --> Handler[internal/app/handler<br/>Tiếp nhận HTTP và trả response]
+    Handler --> Service[internal/app/service<br/>Ca sử dụng và quy tắc nghiệp vụ]
+    Service --> Repository[internal/app/repository<br/>GORM adapter triển khai port của service]
     Repository --> PostgreSQL[(PostgreSQL)]
-    Main[cmd/api<br/>composition root] -. wires .-> Server
-    Main -. wires .-> Handler
-    Main -. wires .-> Service
-    Main -. wires .-> Repository
-    Server --> Auth[internal/auth<br/>RSA JWT]
+    Main[cmd/api<br/>điểm lắp ghép phụ thuộc] -. lắp ghép .-> Server
+    Main -. lắp ghép .-> Handler
+    Main -. lắp ghép .-> Service
+    Main -. lắp ghép .-> Repository
+    Server --> Auth[internal/auth<br/>JWT RSA]
     Service --> Auth
 ```
 
@@ -51,7 +51,7 @@ Swagger là tài liệu/thử API, không phải lớp xử lý request. GORM `A
 
 ```mermaid
 erDiagram
-    users ||--o{ short_links : owns
+    users ||--o{ short_links : sở hữu
 
     users {
         uuid id PK
@@ -60,7 +60,7 @@ erDiagram
         varchar display_name
         varchar username UK
         varchar email UK
-        text password "BCrypt hash only"
+        text password "chi luu BCrypt hash"
         varchar role "user/admin"
     }
 
@@ -112,51 +112,51 @@ Hiện **chưa có index riêng** cho `short_links.label`, `short_links.original
 
 ```mermaid
 sequenceDiagram
-    actor U as User
-    participant C as Client
+    actor U as Người dùng
+    participant C as Ứng dụng
     participant A as API
     participant D as PostgreSQL
-    participant K as RSA keys
+    participant K as Khóa RSA
 
-    Note over C,A: Register chỉ tạo tài khoản, không cấp JWT
-    U->>C: Nhập display name, username, password, email
+    Note over C,A: Đăng ký chỉ tạo tài khoản, chưa cấp JWT
+    U->>C: Nhập tên hiển thị, username, mật khẩu, email
     C->>A: POST /v1/users/register
-    A->>A: Bind/validate request
-    A->>A: BCrypt hash password
+    A->>A: Đọc và kiểm tra request
+    A->>A: Băm mật khẩu bằng BCrypt
     A->>D: INSERT user với role user
-    D-->>A: User được tạo hoặc unique violation
-    A-->>C: 200 Registered / 400 / 409 / 500
+    D-->>A: Tạo user hoặc lỗi trùng dữ liệu
+    A-->>C: 200 thành công / 400 / 409 / 500
 
-    Note over C,A: Login là endpoint xác thực credentials và cấp JWT
-    U->>C: Nhập username/password
+    Note over C,A: Đăng nhập xác thực thông tin và cấp JWT
+    U->>C: Nhập username và mật khẩu
     C->>A: POST /v1/users/login
     A->>D: Tìm user theo username
     D-->>A: User và BCrypt hash
-    A->>A: CompareHashAndPassword
+    A->>A: So sánh mật khẩu bằng CompareHashAndPassword
     A->>K: Ký claims (userID, jti, exp) bằng private key RS256
     K-->>A: JWT
-    A-->>C: 200 + JWT trong data
+    A-->>C: 200 và JWT trong data
 
-    loop Mỗi request tới protected endpoint
-        C->>A: Request + Authorization: Bearer JWT
-        A->>A: requireAuth -> authenticate
-        A->>K: Validate chữ ký RS256 và expiry bằng public key
+    loop Mỗi request tới endpoint cần xác thực
+        C->>A: Request kèm Authorization: Bearer JWT
+        A->>A: Chạy requireAuth và authenticate
+        A->>K: Xác minh chữ ký RS256 và hạn dùng bằng public key
         K-->>A: Claims hợp lệ (userID, jti, exp)
         A->>D: Kiểm tra jti trong revoked_tokens
-        D-->>A: Chưa bị revoke
-        A->>D: Đọc user hiện tại theo userID để lấy role
+        D-->>A: Token chưa bị thu hồi
+        A->>D: Đọc user theo userID để lấy role hiện tại
         D-->>A: User và role
-        A->>A: Đặt userID/role/claims vào Gin context
-        A->>A: Handler -> service -> repository
+        A->>A: Đặt userID, role, claims vào Gin context
+        A->>A: Chuyển qua handler, service, repository
         A-->>C: Response của endpoint
     end
 
-    Note over C,A: Logout là protected endpoint, chỉ revoke token hiện tại
-    C->>A: POST /v1/users/logout + Bearer JWT
-    A->>A: Middleware xác thực như mọi protected request
-    A->>D: Dọn revoked token hết hạn
-    A->>D: Lưu jti và exp hiện tại vào revoked_tokens
-    A-->>C: 200 Logged out
+    Note over C,A: Đăng xuất thu hồi token hiện tại
+    C->>A: POST /v1/users/logout kèm Bearer JWT
+    A->>A: Middleware xác thực như các request cần đăng nhập
+    A->>D: Xóa revoked token đã hết hạn
+    A->>D: Lưu jti và exp vào revoked_tokens
+    A-->>C: 200 Đăng xuất thành công
 ```
 
 **!** JWT không chỉ được kiểm tra khi login. Login chỉ cấp token; middleware xác minh lại token ở **mỗi request protected**. Logout chỉ là endpoint ghi JTI vào danh sách revoke. Request tiếp theo với JTI đó bị từ chối, dù `exp` còn hiệu lực.
@@ -199,21 +199,21 @@ Flow tổng hợp nằm ở [mục 4.1](#41-luồng-register-login-request-authe
 
 ```mermaid
 sequenceDiagram
-    participant C as Web/Mobile
-    participant M as JWT middleware
-    participant H as User handler
-    participant S as User service
-    participant R as User repository
+    participant C as Ứng dụng
+    participant M as Middleware JWT
+    participant H as Handler người dùng
+    participant S as Service người dùng
+    participant R as Repository người dùng
     participant D as PostgreSQL
 
-    C->>M: GET hoặc PUT /v1/self/info + Bearer JWT
-    M->>M: Validate token, revoke status, load user role
-    M->>H: userID trong context
+    C->>M: GET hoặc PUT /v1/self/info kèm Bearer JWT
+    M->>M: Xác minh token, trạng thái thu hồi và role
+    M->>H: Đưa userID vào context
     H->>S: GetSelf(userID) hoặc UpdateSelf(userID, fields)
     S->>R: GetByID hoặc Update
-    R->>D: SELECT/UPDATE theo id từ identity
-    D-->>H: User hoặc kết quả update
-    H-->>C: 200 data/message hoặc 400/404/409/500
+    R->>D: SELECT hoặc UPDATE theo id của user hiện tại
+    D-->>H: User hoặc kết quả cập nhật
+    H-->>C: 200 dữ liệu/thông báo hoặc 400/404/409/500
 ```
 
 GET trả user hiện tại; password bị ẩn khỏi JSON. PUT yêu cầu ít nhất một field; email trùng trả `409`; user không tồn tại `404`; validation lỗi `400`.
@@ -222,35 +222,35 @@ GET trả user hiện tại; password bị ẩn khỏi JSON. PUT yêu cầu ít 
 
 ```mermaid
 sequenceDiagram
-    participant C as Client
-    participant M as Auth middleware
+    participant C as Ứng dụng
+    participant M as Middleware xác thực
     participant H as Handler
     participant S as Service
     participant R as Repository
     participant D as PostgreSQL
 
-    C->>M: GET links with bearer token and filters
-    M->>M: Validate token and check revocation
-    M->>D: Read current user and role
-    D-->>M: User identity and role
-    M->>H: Pass identity in request context
-    H->>H: Parse and validate query parameters
-    H->>S: Search with filters and identity
-    S->>S: Normalize filters and pagination
+    C->>M: GET /v1/links kèm Bearer JWT và bộ lọc
+    M->>M: Xác minh token và kiểm tra thu hồi
+    M->>D: Đọc user và role hiện tại
+    D-->>M: Danh tính user và role
+    M->>H: Đưa danh tính vào request context
+    H->>H: Đọc và kiểm tra query parameters
+    H->>S: Search với bộ lọc và danh tính
+    S->>S: Chuẩn hóa bộ lọc và phân trang
     S->>R: Search(input)
-    alt User role
-        R->>D: Restrict rows to this user
-    else Admin role
-        R->>D: Search across all users
+    alt Role user
+        R->>D: Chỉ lấy link của user này
+    else Role admin
+        R->>D: Tìm link của mọi user
     end
-    R->>D: Apply code, label, and URL filters
-    R->>D: Count matching rows
-    R->>D: Sort and apply limit and offset
-    D-->>R: Current page and total count
-    R-->>S: Rows and total
-    S->>S: Calculate total pages
-    S-->>H: Results and pagination metadata
-    H-->>C: JSON response
+    R->>D: Áp dụng bộ lọc code, label và URL
+    R->>D: Đếm tổng số dòng khớp
+    R->>D: Sắp xếp và áp dụng limit, offset
+    D-->>R: Trang hiện tại và tổng số dòng
+    R-->>S: Các dòng dữ liệu và tổng số
+    S->>S: Tính tổng số trang
+    S-->>H: Kết quả và thông tin phân trang
+    H-->>C: Phản hồi JSON
 ```
 
 Query có ba filter độc lập: `code`, `label`, `url`. Search là substring, case-insensitive (`ILIKE '%term%'`), không phải full-text search và không tìm toàn bộ cột. Các filter kết hợp bằng AND. Query rỗng trả trang mặc định. User chỉ nhận link mình sở hữu; admin nhận link mọi user. Search hiện có thể trả link đã hết hạn.
@@ -261,20 +261,20 @@ Pagination hiện là offset-based: `offset = (page - 1) * pageSize`; size mặc
 
 ```mermaid
 sequenceDiagram
-    participant C as Web/Mobile
-    participant M as JWT middleware
-    participant H as Link handler
-    participant S as Link service
-    participant R as Short-link repository
+    participant C as Ứng dụng
+    participant M as Middleware JWT
+    participant H as Handler liên kết
+    participant S as Service liên kết
+    participant R as Repository liên kết
     participant D as PostgreSQL
 
-    C->>M: GET /v1/links/redirect/{code} + Bearer JWT
-    M->>M: Validate mỗi request protected
-    M->>H: Request authenticated
+    C->>M: GET /v1/links/redirect/{code} kèm Bearer JWT
+    M->>M: Xác minh token ở mỗi request cần đăng nhập
+    M->>H: Chuyển request đã xác thực
     H->>S: Redirect(code)
     S->>R: GetByCode(code)
     R->>D: SELECT theo code (unique index)
-    D-->>H: ShortLink hoặc không tồn tại
+    D-->>H: ShortLink hoặc không tìm thấy
     H->>H: Kiểm tra expires_at
     alt code tồn tại và chưa hết hạn
         H-->>C: 302 Location: original_url (Cache-Control: no-store)
