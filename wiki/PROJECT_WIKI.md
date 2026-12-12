@@ -4,21 +4,6 @@
 
 API cung cấp tài khoản, xác thực JWT, hồ sơ người dùng, quản lý short-link, tìm kiếm theo role và redirect. PostgreSQL là nguồn dữ liệu chính. Redis hiện không được dùng.
 
-```mermaid
-flowchart LR
-    Client[Ứng dụng web / di động] --> Server[internal/server<br/>Định tuyến Gin và JWT middleware]
-    Server --> Handler[internal/app/handler<br/>Tiếp nhận HTTP và trả response]
-    Handler --> Service[internal/app/service<br/>Ca sử dụng và quy tắc nghiệp vụ]
-    Service --> Repository[internal/app/repository<br/>GORM adapter implements service ports]
-    Repository --> PostgreSQL[(PostgreSQL)]
-    Main[cmd/api<br/>composition root] -. wires .-> Server
-    Main -. wires .-> Handler
-    Main -. wires .-> Service
-    Main -. wires .-> Repository
-    Server --> Auth[internal/auth<br/>JWT RSA]
-    Service --> Auth
-```
-
 | Package                   | Trách nhiệm                                                                                 | Lý do thiết kế                                                   |
 | ------------------------- | ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
 | `cmd/api`                 | Đọc env, mở DB, migrate, lắp repository/service/handler, chạy HTTP server.                  | Tập trung khởi tạo dependency tại composition root.              |
