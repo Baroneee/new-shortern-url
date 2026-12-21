@@ -20,7 +20,7 @@ import (
 	"github.com/Baroneee/new-shortern-url/internal/app/repository"
 	"github.com/Baroneee/new-shortern-url/internal/app/service"
 	"github.com/Baroneee/new-shortern-url/internal/server"
-	"github.com/Baroneee/new-shortern-url/model"
+	"github.com/Baroneee/new-shortern-url/internal/app/model"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 )
@@ -31,7 +31,15 @@ func main() {
 	if err != nil {
 		log.Fatalf("connect PostgreSQL: %v", err)
 	}
-	if err := db.AutoMigrate(&model.User{}, &model.ShortLink{}, &model.RevokedToken{}); err != nil {
+	if err := db.AutoMigrate(
+		&model.User{},
+		&model.ShortLink{},
+		&model.RevokedToken{},
+		&model.LinkClickEvent{},
+		&model.LinkDailyMetric{},
+		&model.LinkUniqueVisitor{},
+		&model.LinkTag{},
+	); err != nil {
 		log.Fatalf("migrate PostgreSQL schema: %v", err)
 	}
 	jwt, err := server.LoadJWTFromEnvironment()
@@ -42,15 +50,18 @@ func main() {
 	userRepository := repository.NewUserRepository(db)
 	revokedRepository := repository.NewRevokedTokenRepository(db)
 	linkRepository := repository.NewShortLinkRepository(db)
+	analyticsRepository := repository.NewAnalyticsRepository(db)
 	userService := service.NewUserService(userRepository, revokedRepository, jwt)
 	linkService := service.NewLinkService(linkRepository)
+	analyticsService := service.NewAnalyticsService(analyticsRepository)
 	userHandler := handler.NewUserHandler(userService)
-	linkHandler := handler.NewLinkHandler(linkService)
+	linkHandler := handler.NewLinkHandler(linkService, analyticsRepository)
+	analyticsHandler := handler.NewAnalyticsHandler(analyticsService)
 
 	port := env("APP_PORT", "8081")
 	httpServer := &http.Server{
 		Addr:              ":" + port,
-		Handler:           server.New(jwt, userRepository, revokedRepository, userHandler, linkHandler),
+		Handler:           server.New(jwt, userRepository, revokedRepository, userHandler, linkHandler, analyticsHandler),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	log.Printf("API listening on :%s", port)

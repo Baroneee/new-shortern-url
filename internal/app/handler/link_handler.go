@@ -1,9 +1,18 @@
 package handler
 
 import (
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"errors"
+	"net"
 	"net/http"
+	"net/url"
+	"os"
+	"strings"
 	"time"
+
+	"github.com/Baroneee/new-shortern-url/internal/app/model"
 
 	"github.com/Baroneee/new-shortern-url/internal/app/service"
 	"github.com/gin-gonic/gin"
@@ -37,11 +46,209 @@ type linkSearchRequest struct {
 }
 
 type linkHandler struct {
-	links service.LinkService
+	links         service.LinkService
+	clickRecorder service.ClickRecorder
 }
 
-func NewLinkHandler(links service.LinkService) LinkHandler {
-	return &linkHandler{links: links}
+func NewLinkHandler(links service.LinkService, clickRecorder ...service.ClickRecorder) LinkHandler {
+	var recorder service.ClickRecorder
+	if len(clickRecorder) > 0 {
+		recorder = clickRecorder[0]
+	}
+	return &linkHandler{links: links, clickRecorder: recorder}
+}
+
+func captureClickEvent(request *http.Request, link *model.ShortLink) *model.LinkClickEvent {
+	ip := requestIP(request)
+	userAgent := request.UserAgent()
+	referrer := request.Header.Get("Referer")
+	referrerHost := ""
+	if parsed, err := url.Parse(referrer); err == nil && parsed.Host != "" {
+		referrerHost = strings.ToLower(parsed.Hostname())
+	}
+
+	isHuman, botCategory := classifyBot(userAgent)
+	deviceType, operatingSystem, osVersion, browser, browserVersion := parseUserAgent(userAgent)
+	source, medium, campaign, term, content := parseUTM(link.OriginalURL)
+
+	return &model.LinkClickEvent{
+		ShortLinkID:            link.ID,
+		ClickedAt:              time.Now().UTC(),
+		VisitorHash:            hashVisitor(ip, userAgent, link.ID),
+		IsHuman:                isHuman,
+		BotCategory:            botCategory,
+		Referrer:               sanitizedReferrer(referrer),
+		ReferrerHost:           referrerHost,
+		Channel:                classifyChannel(referrerHost),
+		UTMSource:              source,
+		UTMMedium:              medium,
+		UTMCampaign:            campaign,
+		UTMTerm:                term,
+		UTMContent:             content,
+		CountryCode:            "",
+		Region:                 "",
+		City:                   "",
+		DeviceType:             deviceType,
+		OperatingSystem:        operatingSystem,
+		OperatingSystemVersion: osVersion,
+		Browser:                browser,
+		BrowserVersion:         browserVersion,
+		IsInAppBrowser:         isInAppBrowser(userAgent),
+	}
+}
+
+func requestIP(request *http.Request) string {
+	if host, _, err := net.SplitHostPort(request.RemoteAddr); err == nil {
+		return host
+	}
+	return request.RemoteAddr
+}
+
+func hashVisitor(ip, userAgent, linkID string) string {
+	secret := os.Getenv("VISITOR_HASH_SECRET")
+	if secret == "" {
+		secret = "development-visitor-hash-secret"
+	}
+	mac := hmac.New(sha256.New, []byte(secret))
+	_, _ = mac.Write([]byte(ip + "|" + userAgent + "|" + linkID))
+	return strings.ToLower(hexEncode(mac.Sum(nil)))
+}
+
+func hexEncode(value []byte) string {
+	const digits = "0123456789abcdef"
+	encoded := make([]byte, len(value)*2)
+	for i, b := range value {
+		encoded[i*2] = digits[b>>4]
+		encoded[i*2+1] = digits[b&0x0f]
+	}
+	return string(encoded)
+}
+
+func classifyBot(userAgent string) (bool, string) {
+	ua := strings.ToLower(userAgent)
+	botRules := []struct {
+		fragment string
+		category string
+	}{
+		{"facebookexternalhit", "preview"},
+		{"slackbot", "preview"},
+		{"whatsapp", "preview"},
+		{"twitterbot", "preview"},
+		{"linkedinbot", "preview"},
+		{"googlebot", "search-indexer"},
+		{"bingbot", "search-indexer"},
+		{"baiduspider", "search-indexer"},
+		{"pingdom", "monitor"},
+		{"uptimerobot", "monitor"},
+		{"semrush", "seo-indexer"},
+		{"ahrefs", "seo-indexer"},
+		{"headlesschrome", "scanner"},
+	}
+	for _, rule := range botRules {
+		if strings.Contains(ua, rule.fragment) {
+			return false, rule.category
+		}
+	}
+	if strings.Contains(ua, "bot") || strings.Contains(ua, "crawler") || strings.Contains(ua, "spider") {
+		return false, "crawler"
+	}
+	return true, ""
+}
+
+func parseUserAgent(userAgent string) (deviceType, operatingSystem, osVersion, browser, browserVersion string) {
+	ua := strings.ToLower(userAgent)
+	deviceType = "desktop"
+	if strings.Contains(ua, "ipad") || strings.Contains(ua, "tablet") || strings.Contains(ua, "kindle") {
+		deviceType = "tablet"
+	} else if strings.Contains(ua, "mobile") || strings.Contains(ua, "iphone") || strings.Contains(ua, "android") {
+		deviceType = "mobile"
+	}
+
+	switch {
+	case strings.Contains(ua, "iphone") || strings.Contains(ua, "ipad") || strings.Contains(ua, "ipod"):
+		operatingSystem = "iOS"
+	case strings.Contains(ua, "android"):
+		operatingSystem = "Android"
+	case strings.Contains(ua, "windows"):
+		operatingSystem = "Windows"
+	case strings.Contains(ua, "mac os x"):
+		operatingSystem = "macOS"
+	case strings.Contains(ua, "linux"):
+		operatingSystem = "Linux"
+	default:
+		operatingSystem = "Unknown"
+	}
+
+	switch {
+	case strings.Contains(ua, "edg/"):
+		browser = "Edge"
+	case strings.Contains(ua, "opr/") || strings.Contains(ua, "opera"):
+		browser = "Opera"
+	case strings.Contains(ua, "chrome/"):
+		browser = "Chrome"
+	case strings.Contains(ua, "safari/"):
+		browser = "Safari"
+	case strings.Contains(ua, "firefox/"):
+		browser = "Firefox"
+	default:
+		browser = "Unknown"
+	}
+	return deviceType, operatingSystem, osVersion, browser, browserVersion
+}
+
+func isInAppBrowser(userAgent string) bool {
+	ua := strings.ToLower(userAgent)
+	for _, signature := range []string{"instagram", "fb_iab", "fban", "twitter", "line", "tiktok", "; wv)"} {
+		if strings.Contains(ua, signature) {
+			return true
+		}
+	}
+	return false
+}
+
+func parseUTM(destination string) (source, medium, campaign, term, content string) {
+	parsed, err := url.Parse(destination)
+	if err != nil {
+		return "", "", "", "", ""
+	}
+	query := parsed.Query()
+	return query.Get("utm_source"), query.Get("utm_medium"), query.Get("utm_campaign"), query.Get("utm_term"), query.Get("utm_content")
+}
+
+func sanitizedReferrer(referrer string) string {
+	parsed, err := url.Parse(referrer)
+	if err != nil {
+		return ""
+	}
+	parsed.RawQuery = ""
+	parsed.Fragment = ""
+	parsed.User = nil
+	return parsed.String()
+}
+
+func classifyChannel(referrerHost string) string {
+	if referrerHost == "" {
+		return "direct"
+	}
+	social := []string{"facebook.com", "instagram.com", "x.com", "twitter.com", "linkedin.com", "tiktok.com", "youtube.com", "pinterest.com"}
+	for _, host := range social {
+		if referrerHost == host || strings.HasSuffix(referrerHost, "."+host) {
+			return "social"
+		}
+	}
+	email := []string{"gmail.com", "outlook.com", "mail.google.com", "mail.yahoo.com"}
+	for _, host := range email {
+		if referrerHost == host || strings.HasSuffix(referrerHost, "."+host) {
+			return "email"
+		}
+	}
+	search := []string{"google.com", "bing.com", "duckduckgo.com", "yahoo.com", "yandex.com", "baidu.com"}
+	for _, host := range search {
+		if referrerHost == host || strings.HasSuffix(referrerHost, "."+host) {
+			return "search"
+		}
+	}
+	return "website"
 }
 
 // Create godoc
@@ -128,13 +335,13 @@ func (h *linkHandler) Search(c *gin.Context) {
 
 // Redirect godoc
 // @Summary Redirect a short link
+// @Description Public redirect. Records engagement metadata without exposing analytics in the response.
 // @Tags links
 // @Produce json
-// @Security BearerAuth
 // @Param code path string true "Short-link code"
 // @Success 302 {string} string "Redirect to the original URL"
 // @Failure 404 {object} map[string]string
-// @Failure 401 {object} map[string]string
+// @Router /r/{code} [get]
 // @Router /v1/links/redirect/{code} [get]
 func (h *linkHandler) Redirect(c *gin.Context) {
 	code := c.Param("code")
@@ -156,6 +363,13 @@ func (h *linkHandler) Redirect(c *gin.Context) {
 		return
 	}
 	c.Header("Cache-Control", "no-store")
+	if h.clickRecorder != nil {
+		event := captureClickEvent(c.Request, link)
+		go func() {
+			captureContext := context.WithoutCancel(c.Request.Context())
+			_ = h.clickRecorder.RecordRedirect(captureContext, event)
+		}()
+	}
 	c.Redirect(http.StatusFound, link.OriginalURL)
 }
 

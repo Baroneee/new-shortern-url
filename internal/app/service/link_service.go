@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Baroneee/new-shortern-url/model"
+	"github.com/Baroneee/new-shortern-url/internal/app/model"
 )
 
 const (
@@ -75,6 +75,10 @@ type LinkRepository interface {
 	GetByCode(ctx context.Context, code string) (*model.ShortLink, error)
 	Search(ctx context.Context, input LinkSearchInput) ([]model.ShortLink, int64, error)
 	Update(ctx context.Context, currentCode, userID string, updates map[string]interface{}) (bool, error)
+}
+
+type ClickRecorder interface {
+	RecordRedirect(ctx context.Context, event *model.LinkClickEvent) error
 }
 
 type linkService struct {

@@ -16,22 +16,28 @@ import (
 )
 
 type Server struct {
-	jwt         *auth.JWT
-	users       service.UserRepository
-	revoked     service.RevokedTokenRepository
-	router      *gin.Engine
-	userHandler handler.UserHandler
-	linkHandler handler.LinkHandler
+	jwt              *auth.JWT
+	users            service.UserRepository
+	revoked          service.RevokedTokenRepository
+	router           *gin.Engine
+	userHandler      handler.UserHandler
+	linkHandler      handler.LinkHandler
+	analyticsHandler handler.AnalyticsHandler
 }
 
-func New(jwt *auth.JWT, users service.UserRepository, revoked service.RevokedTokenRepository, userHandler handler.UserHandler, linkHandler handler.LinkHandler) *Server {
+func New(jwt *auth.JWT, users service.UserRepository, revoked service.RevokedTokenRepository, userHandler handler.UserHandler, linkHandler handler.LinkHandler, analyticsHandlers ...handler.AnalyticsHandler) *Server {
+	var analyticsHandler handler.AnalyticsHandler
+	if len(analyticsHandlers) > 0 {
+		analyticsHandler = analyticsHandlers[0]
+	}
 	s := &Server{
-		jwt:         jwt,
-		users:       users,
-		revoked:     revoked,
-		userHandler: userHandler,
-		linkHandler: linkHandler,
-		router:      gin.Default(),
+		jwt:              jwt,
+		users:            users,
+		revoked:          revoked,
+		userHandler:      userHandler,
+		linkHandler:      linkHandler,
+		analyticsHandler: analyticsHandler,
+		router:           gin.Default(),
 	}
 	s.routes()
 	return s
@@ -44,6 +50,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (s *Server) routes() {
 	s.router.GET("/health", s.health)
 	s.router.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
+	s.router.GET("/r/:code", s.linkHandler.Redirect)
 
 	v1 := s.router.Group("/v1")
 	v1.POST("/users/register", s.userHandler.Register)
@@ -53,8 +60,16 @@ func (s *Server) routes() {
 	v1.PUT("/self/info", s.requireAuth(), s.userHandler.UpdateSelf)
 	v1.GET("/links", s.requireAuth(), s.linkHandler.Search)
 	v1.POST("/links/shorten", s.requireAuth(), s.linkHandler.Create)
-	v1.GET("/links/redirect/:code", s.requireAuth(), s.linkHandler.Redirect)
+	v1.GET("/links/redirect/:code", s.linkHandler.Redirect)
 	v1.PUT("/links/:code", s.requireAuth(), s.linkHandler.Update)
+	if s.analyticsHandler != nil {
+		v1.GET("/links/:code/analytics/overview", s.requireAuth(), s.analyticsHandler.Overview)
+		v1.GET("/links/:code/analytics/timeseries", s.requireAuth(), s.analyticsHandler.TimeSeries)
+		v1.GET("/links/:code/analytics/channels", s.requireAuth(), s.analyticsHandler.Channels)
+		v1.GET("/links/:code/analytics/utm", s.requireAuth(), s.analyticsHandler.UTM)
+		v1.GET("/links/:code/analytics/geo", s.requireAuth(), s.analyticsHandler.Geo)
+		v1.GET("/links/:code/analytics/devices", s.requireAuth(), s.analyticsHandler.Devices)
+	}
 }
 
 // health godoc

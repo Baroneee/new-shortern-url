@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/Baroneee/new-shortern-url/model"
+	"github.com/Baroneee/new-shortern-url/internal/app/model"
 )
 
 type fakeLinkRepository struct {

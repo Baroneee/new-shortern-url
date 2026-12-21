@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Baroneee/new-shortern-url/model"
+	"github.com/Baroneee/new-shortern-url/internal/app/model"
 	"golang.org/x/crypto/bcrypt"
 )
 

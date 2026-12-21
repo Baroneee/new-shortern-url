@@ -88,6 +88,41 @@ definitions:
       userId:
         type: string
     type: object
+  service.AnalyticsDimension:
+    properties:
+      clicks:
+        type: integer
+      name:
+        type: string
+    type: object
+  service.AnalyticsOverview:
+    properties:
+      botClicks:
+        type: integer
+      firstClickedAt:
+        type: string
+      humanClicks:
+        type: integer
+      timeToFirstSeconds:
+        type: integer
+      totalClicks:
+        type: integer
+      uniqueClicks:
+        type: integer
+    type: object
+  service.AnalyticsTimePoint:
+    properties:
+      botClicks:
+        type: integer
+      bucket:
+        type: string
+      humanClicks:
+        type: integer
+      totalClicks:
+        type: integer
+      uniqueClicks:
+        type: integer
+    type: object
   service.LinkPagination:
     properties:
       page:
@@ -115,6 +150,32 @@ info:
   title: Shorten URL API
   version: "1.0"
 paths:
+  /r/{code}:
+    get:
+      description: Public redirect. Records engagement metadata without exposing analytics
+        in the response.
+      parameters:
+      - description: Short-link code
+        in: path
+        name: code
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "302":
+          description: Redirect to the original URL
+          schema:
+            type: string
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Redirect a short link
+      tags:
+      - links
   /v1/links:
     get:
       description: Users see only their own links. Admins see links from all users.
@@ -226,8 +287,285 @@ paths:
       summary: Update an owned short link
       tags:
       - links
+  /v1/links/{code}/analytics/channels:
+    get:
+      parameters:
+      - description: Short-link code
+        in: path
+        name: code
+        required: true
+        type: string
+      - description: Start time in RFC3339 format
+        in: query
+        name: from
+        type: string
+      - description: End time in RFC3339 format
+        in: query
+        name: to
+        type: string
+      - default: true
+        description: Include only human traffic
+        in: query
+        name: humanOnly
+        type: boolean
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              items:
+                $ref: '#/definitions/service.AnalyticsDimension'
+              type: array
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Get short-link channel breakdown
+      tags:
+      - analytics
+  /v1/links/{code}/analytics/devices:
+    get:
+      parameters:
+      - description: Short-link code
+        in: path
+        name: code
+        required: true
+        type: string
+      - description: Start time in RFC3339 format
+        in: query
+        name: from
+        type: string
+      - description: End time in RFC3339 format
+        in: query
+        name: to
+        type: string
+      - default: true
+        description: Include only human traffic
+        in: query
+        name: humanOnly
+        type: boolean
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              items:
+                $ref: '#/definitions/service.AnalyticsDimension'
+              type: array
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Get short-link device breakdown
+      tags:
+      - analytics
+  /v1/links/{code}/analytics/geo:
+    get:
+      parameters:
+      - description: Short-link code
+        in: path
+        name: code
+        required: true
+        type: string
+      - description: Start time in RFC3339 format
+        in: query
+        name: from
+        type: string
+      - description: End time in RFC3339 format
+        in: query
+        name: to
+        type: string
+      - default: true
+        description: Include only human traffic
+        in: query
+        name: humanOnly
+        type: boolean
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              items:
+                $ref: '#/definitions/service.AnalyticsDimension'
+              type: array
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Get short-link geographic breakdown
+      tags:
+      - analytics
+  /v1/links/{code}/analytics/overview:
+    get:
+      parameters:
+      - description: Short-link code
+        in: path
+        name: code
+        required: true
+        type: string
+      - description: Start time in RFC3339 format
+        in: query
+        name: from
+        type: string
+      - description: End time in RFC3339 format
+        in: query
+        name: to
+        type: string
+      - default: true
+        description: Include only human traffic
+        in: query
+        name: humanOnly
+        type: boolean
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/service.AnalyticsOverview'
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Get short-link analytics overview
+      tags:
+      - analytics
+  /v1/links/{code}/analytics/timeseries:
+    get:
+      parameters:
+      - description: Short-link code
+        in: path
+        name: code
+        required: true
+        type: string
+      - default: day
+        description: hour, day, or week
+        enum:
+        - hour
+        - day
+        - week
+        in: query
+        name: interval
+        type: string
+      - description: Start time in RFC3339 format
+        in: query
+        name: from
+        type: string
+      - description: End time in RFC3339 format
+        in: query
+        name: to
+        type: string
+      - default: true
+        description: Include only human traffic
+        in: query
+        name: humanOnly
+        type: boolean
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              items:
+                $ref: '#/definitions/service.AnalyticsTimePoint'
+              type: array
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Get short-link analytics time series
+      tags:
+      - analytics
+  /v1/links/{code}/analytics/utm:
+    get:
+      parameters:
+      - description: Short-link code
+        in: path
+        name: code
+        required: true
+        type: string
+      - description: Start time in RFC3339 format
+        in: query
+        name: from
+        type: string
+      - description: End time in RFC3339 format
+        in: query
+        name: to
+        type: string
+      - default: true
+        description: Include only human traffic
+        in: query
+        name: humanOnly
+        type: boolean
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              items:
+                $ref: '#/definitions/service.AnalyticsDimension'
+              type: array
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Get short-link UTM breakdown
+      tags:
+      - analytics
   /v1/links/redirect/{code}:
     get:
+      description: Public redirect. Records engagement metadata without exposing analytics
+        in the response.
       parameters:
       - description: Short-link code
         in: path
@@ -241,20 +579,12 @@ paths:
           description: Redirect to the original URL
           schema:
             type: string
-        "401":
-          description: Unauthorized
-          schema:
-            additionalProperties:
-              type: string
-            type: object
         "404":
           description: Not Found
           schema:
             additionalProperties:
               type: string
             type: object
-      security:
-      - BearerAuth: []
       summary: Redirect a short link
       tags:
       - links
