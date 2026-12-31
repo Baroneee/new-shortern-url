@@ -5,10 +5,12 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"errors"
+	"log"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"strings"
 	"time"
 
@@ -43,11 +45,25 @@ type linkSearchRequest struct {
 	Code     string `form:"code" binding:"omitempty,max=64"`
 	Label    string `form:"label" binding:"omitempty,max=100"`
 	URL      string `form:"url" binding:"omitempty,max=2048"`
+	TagKey   string `form:"tagKey" binding:"omitempty,max=64"`
+	TagValue string `form:"tagValue" binding:"omitempty,max=255"`
 }
 
 type linkHandler struct {
 	links         service.LinkService
 	clickRecorder service.ClickRecorder
+	captureSlots  chan struct{}
+}
+
+func ValidatePublicBaseURL(value string) error {
+	if value == "" {
+		return nil
+	}
+	parsed, err := url.Parse(value)
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
+		return errors.New("PUBLIC_BASE_URL must be an absolute http(s) URL without credentials, query, or fragment")
+	}
+	return nil
 }
 
 func NewLinkHandler(links service.LinkService, clickRecorder ...service.ClickRecorder) LinkHandler {
@@ -55,11 +71,14 @@ func NewLinkHandler(links service.LinkService, clickRecorder ...service.ClickRec
 	if len(clickRecorder) > 0 {
 		recorder = clickRecorder[0]
 	}
-	return &linkHandler{links: links, clickRecorder: recorder}
+	return &linkHandler{links: links, clickRecorder: recorder, captureSlots: make(chan struct{}, 256)}
 }
 
 func captureClickEvent(request *http.Request, link *model.ShortLink) *model.LinkClickEvent {
-	ip := requestIP(request)
+	return captureClickEventWithIP(request, link, requestIP(request))
+}
+
+func captureClickEventWithIP(request *http.Request, link *model.ShortLink, ip string) *model.LinkClickEvent {
 	userAgent := request.UserAgent()
 	referrer := request.Header.Get("Referer")
 	referrerHost := ""
@@ -79,7 +98,7 @@ func captureClickEvent(request *http.Request, link *model.ShortLink) *model.Link
 		BotCategory:            botCategory,
 		Referrer:               sanitizedReferrer(referrer),
 		ReferrerHost:           referrerHost,
-		Channel:                classifyChannel(referrerHost),
+		Channel:                classifyAttribution(referrerHost, medium),
 		UTMSource:              source,
 		UTMMedium:              medium,
 		UTMCampaign:            campaign,
@@ -135,6 +154,8 @@ func classifyBot(userAgent string) (bool, string) {
 		{"whatsapp", "preview"},
 		{"twitterbot", "preview"},
 		{"linkedinbot", "preview"},
+		{"discordbot", "preview"},
+		{"telegrambot", "preview"},
 		{"googlebot", "search-indexer"},
 		{"bingbot", "search-indexer"},
 		{"baiduspider", "search-indexer"},
@@ -157,7 +178,7 @@ func classifyBot(userAgent string) (bool, string) {
 
 func parseUserAgent(userAgent string) (deviceType, operatingSystem, osVersion, browser, browserVersion string) {
 	ua := strings.ToLower(userAgent)
-	deviceType = "desktop"
+	deviceType = "unknown"
 	if strings.Contains(ua, "ipad") || strings.Contains(ua, "tablet") || strings.Contains(ua, "kindle") {
 		deviceType = "tablet"
 	} else if strings.Contains(ua, "mobile") || strings.Contains(ua, "iphone") || strings.Contains(ua, "android") {
@@ -178,6 +199,9 @@ func parseUserAgent(userAgent string) (deviceType, operatingSystem, osVersion, b
 	default:
 		operatingSystem = "Unknown"
 	}
+	if deviceType == "unknown" && (operatingSystem == "Windows" || operatingSystem == "macOS" || operatingSystem == "Linux") {
+		deviceType = "desktop"
+	}
 
 	switch {
 	case strings.Contains(ua, "edg/"):
@@ -193,7 +217,40 @@ func parseUserAgent(userAgent string) (deviceType, operatingSystem, osVersion, b
 	default:
 		browser = "Unknown"
 	}
+	if operatingSystem == "Android" {
+		osVersion = userAgentVersion(ua, `android[ /]([0-9._]+)`)
+	} else if operatingSystem == "iOS" {
+		osVersion = strings.ReplaceAll(userAgentVersion(ua, `os ([0-9_]+)`), "_", ".")
+	} else if operatingSystem == "Windows" {
+		osVersion = userAgentVersion(ua, `windows nt ([0-9.]+)`)
+	}
+	patterns := map[string]string{
+		"Edge": `edg/([0-9.]+)`, "Opera": `(?:opr|opera)/([0-9.]+)`,
+		"Chrome": `chrome/([0-9.]+)`, "Safari": `version/([0-9.]+)`, "Firefox": `firefox/([0-9.]+)`,
+	}
+	if pattern, ok := patterns[browser]; ok {
+		browserVersion = userAgentVersion(ua, pattern)
+	}
 	return deviceType, operatingSystem, osVersion, browser, browserVersion
+}
+
+var versionPatterns = map[string]*regexp.Regexp{
+	`android[ /]([0-9._]+)`:   regexp.MustCompile(`android[ /]([0-9._]+)`),
+	`os ([0-9_]+)`:            regexp.MustCompile(`os ([0-9_]+)`),
+	`windows nt ([0-9.]+)`:    regexp.MustCompile(`windows nt ([0-9.]+)`),
+	`edg/([0-9.]+)`:           regexp.MustCompile(`edg/([0-9.]+)`),
+	`(?:opr|opera)/([0-9.]+)`: regexp.MustCompile(`(?:opr|opera)/([0-9.]+)`),
+	`chrome/([0-9.]+)`:        regexp.MustCompile(`chrome/([0-9.]+)`),
+	`version/([0-9.]+)`:       regexp.MustCompile(`version/([0-9.]+)`),
+	`firefox/([0-9.]+)`:       regexp.MustCompile(`firefox/([0-9.]+)`),
+}
+
+func userAgentVersion(ua, pattern string) string {
+	match := versionPatterns[pattern].FindStringSubmatch(ua)
+	if len(match) > 1 {
+		return match[1]
+	}
+	return ""
 }
 
 func isInAppBrowser(userAgent string) bool {
@@ -230,6 +287,7 @@ func classifyChannel(referrerHost string) string {
 	if referrerHost == "" {
 		return "direct"
 	}
+
 	social := []string{"facebook.com", "instagram.com", "x.com", "twitter.com", "linkedin.com", "tiktok.com", "youtube.com", "pinterest.com"}
 	for _, host := range social {
 		if referrerHost == host || strings.HasSuffix(referrerHost, "."+host) {
@@ -249,6 +307,20 @@ func classifyChannel(referrerHost string) string {
 		}
 	}
 	return "website"
+}
+
+func classifyAttribution(referrerHost, medium string) string {
+	switch strings.ToLower(strings.TrimSpace(medium)) {
+	case "cpc", "ppc", "paid", "paidsearch":
+		return "paid"
+	case "email":
+		return "email"
+	case "social", "social-media":
+		return "social"
+	case "organic":
+		return "search"
+	}
+	return classifyChannel(referrerHost)
 }
 
 // Create godoc
@@ -286,7 +358,12 @@ func (h *linkHandler) Create(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"message": "Unable to save short link"})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"code": link.Code, "label": link.Label})
+	shortPath := "/r/" + link.Code
+	baseURL := strings.TrimRight(os.Getenv("PUBLIC_BASE_URL"), "/")
+	c.JSON(http.StatusOK, gin.H{
+		"code": link.Code, "label": link.Label, "shortPath": shortPath, "shortUrl": baseURL + shortPath,
+		"originalUrl": link.OriginalURL, "createdAt": link.CreatedAt, "expiresAt": link.ExpiresAt,
+	})
 }
 
 // Search godoc
@@ -300,6 +377,8 @@ func (h *linkHandler) Create(c *gin.Context) {
 // @Param code query string false "Filter by short-link code"
 // @Param label query string false "Filter by label"
 // @Param url query string false "Filter by original URL"
+// @Param tagKey query string false "Exact tag key"
+// @Param tagValue query string false "Exact tag value; when combined with tagKey, both must match the same tag"
 // @Success 200 {object} service.LinkSearchResult
 // @Failure 400 {object} map[string]string
 // @Failure 401 {object} map[string]string
@@ -324,6 +403,7 @@ func (h *linkHandler) Search(c *gin.Context) {
 	}
 	result, err := h.links.Search(c.Request.Context(), service.LinkSearchInput{
 		Page: input.Page, PageSize: input.PageSize, Code: input.Code, Label: input.Label, URL: input.URL,
+		TagKey: input.TagKey, TagValue: input.TagValue,
 		UserID: c.GetString(UserIDContextKey), Role: c.GetString(UserRoleContextKey),
 	})
 	if err != nil {
@@ -364,11 +444,21 @@ func (h *linkHandler) Redirect(c *gin.Context) {
 	}
 	c.Header("Cache-Control", "no-store")
 	if h.clickRecorder != nil {
-		event := captureClickEvent(c.Request, link)
-		go func() {
-			captureContext := context.WithoutCancel(c.Request.Context())
-			_ = h.clickRecorder.RecordRedirect(captureContext, event)
-		}()
+		event := captureClickEventWithIP(c.Request, link, c.ClientIP())
+		select {
+		case h.captureSlots <- struct{}{}:
+			baseContext := context.WithoutCancel(c.Request.Context())
+			go func() {
+				defer func() { <-h.captureSlots }()
+				captureContext, cancel := context.WithTimeout(baseContext, 10*time.Second)
+				defer cancel()
+				if err := h.clickRecorder.RecordRedirect(captureContext, event); err != nil {
+					log.Printf("analytics capture failed for link %s: %v", link.ID, err)
+				}
+			}()
+		default:
+			log.Printf("analytics capture dropped for link %s: capacity exhausted", link.ID)
+		}
 	}
 	c.Redirect(http.StatusFound, link.OriginalURL)
 }
@@ -414,3 +504,5 @@ func (h *linkHandler) Update(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, gin.H{"message": "Short link updated successfully"})
 }
+
+//

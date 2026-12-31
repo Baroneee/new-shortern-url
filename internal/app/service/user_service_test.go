@@ -76,3 +76,4 @@ func TestRegisterAcceptsPasswordAtBcryptByteLimit(t *testing.T) {
 		t.Fatalf("stored hash does not match password: %v", err)
 	}
 }
+//

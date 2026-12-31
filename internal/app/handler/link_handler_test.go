@@ -2,15 +2,101 @@ package handler
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
 
-	"github.com/Baroneee/new-shortern-url/internal/app/service"
 	"github.com/Baroneee/new-shortern-url/internal/app/model"
+	"github.com/Baroneee/new-shortern-url/internal/app/service"
 	"github.com/gin-gonic/gin"
 )
+
+type failingClickRecorder struct{ done chan struct{} }
+
+type channelClickRecorder struct{ events chan *model.LinkClickEvent }
+
+func (r channelClickRecorder) RecordRedirect(_ context.Context, event *model.LinkClickEvent) error {
+	r.events <- event
+	return nil
+}
+
+func TestRedirectUsesOnlyTrustedProxyHeaders(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, tt := range []struct {
+		name       string
+		proxies    []string
+		expectedIP string
+	}{
+		{"untrusted", nil, "192.0.2.1"},
+		{"trusted", []string{"192.0.2.1"}, "198.51.100.2"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			events := make(chan *model.LinkClickEvent, 1)
+			router := gin.New()
+			if err := router.SetTrustedProxies(tt.proxies); err != nil {
+				t.Fatal(err)
+			}
+			link := &model.ShortLink{ID: "test-link", OriginalURL: "https://example.test", ExpiresAt: time.Now().Add(time.Hour)}
+			router.GET("/redirect/:code", NewLinkHandler(&redirectTestLinkService{link: link}, channelClickRecorder{events}).Redirect)
+			request := httptest.NewRequest(http.MethodGet, "/redirect/test", nil)
+			request.RemoteAddr = "192.0.2.1:1234"
+			request.Header.Set("X-Forwarded-For", "198.51.100.2")
+			request.Header.Set("User-Agent", "test-agent")
+			router.ServeHTTP(httptest.NewRecorder(), request)
+			select {
+			case event := <-events:
+				if event.VisitorHash != hashVisitor(tt.expectedIP, "test-agent", link.ID) {
+					t.Fatal("visitor hash did not use expected client IP")
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("analytics recorder was not called")
+			}
+		})
+	}
+}
+
+func TestValidatePublicBaseURL(t *testing.T) {
+	for _, tt := range []struct {
+		value string
+		valid bool
+	}{
+		{"", true}, {"https://example.test/path", true}, {"example.test", false},
+		{"https://example.test/?x=1", false}, {"ftp://example.test", false},
+	} {
+		if got := ValidatePublicBaseURL(tt.value) == nil; got != tt.valid {
+			t.Errorf("ValidatePublicBaseURL(%q) valid = %t", tt.value, got)
+		}
+	}
+}
+
+func (r failingClickRecorder) RecordRedirect(context.Context, *model.LinkClickEvent) error {
+	defer close(r.done)
+	return errors.New("test analytics failure")
+}
+
+func TestRedirectStillSucceedsWhenCaptureFails(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	recorder := failingClickRecorder{done: make(chan struct{})}
+	router := gin.New()
+	if err := router.SetTrustedProxies(nil); err != nil {
+		t.Fatal(err)
+	}
+	router.GET("/redirect/:code", NewLinkHandler(&redirectTestLinkService{link: &model.ShortLink{
+		OriginalURL: "https://example.test", ExpiresAt: time.Now().Add(time.Hour),
+	}}, recorder).Redirect)
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/redirect/test", nil))
+	if response.Code != http.StatusFound {
+		t.Fatalf("status = %d", response.Code)
+	}
+	select {
+	case <-recorder.done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("analytics recorder was not called")
+	}
+}
 
 type redirectTestLinkService struct {
 	link *model.ShortLink
@@ -67,3 +153,5 @@ func TestRequestIPIgnoresForwardedHeaders(t *testing.T) {
 		t.Fatalf("requestIP() = %q, want direct peer IP %q", got, "203.0.113.7")
 	}
 }
+
+//

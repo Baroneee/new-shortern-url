@@ -39,8 +39,16 @@ func New(jwt *auth.JWT, users service.UserRepository, revoked service.RevokedTok
 		analyticsHandler: analyticsHandler,
 		router:           gin.Default(),
 	}
+	if err := s.router.SetTrustedProxies(nil); err != nil {
+		panic(err)
+	}
 	s.routes()
 	return s
+}
+
+// ConfigureTrustedProxies must be called before serving requests.
+func (s *Server) ConfigureTrustedProxies(proxies []string) error {
+	return s.router.SetTrustedProxies(proxies)
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -63,12 +71,18 @@ func (s *Server) routes() {
 	v1.GET("/links/redirect/:code", s.linkHandler.Redirect)
 	v1.PUT("/links/:code", s.requireAuth(), s.linkHandler.Update)
 	if s.analyticsHandler != nil {
+		v1.GET("/analytics/tags", s.requireAuth(), s.analyticsHandler.TagBreakdown)
 		v1.GET("/links/:code/analytics/overview", s.requireAuth(), s.analyticsHandler.Overview)
 		v1.GET("/links/:code/analytics/timeseries", s.requireAuth(), s.analyticsHandler.TimeSeries)
 		v1.GET("/links/:code/analytics/channels", s.requireAuth(), s.analyticsHandler.Channels)
 		v1.GET("/links/:code/analytics/utm", s.requireAuth(), s.analyticsHandler.UTM)
 		v1.GET("/links/:code/analytics/geo", s.requireAuth(), s.analyticsHandler.Geo)
 		v1.GET("/links/:code/analytics/devices", s.requireAuth(), s.analyticsHandler.Devices)
+		v1.GET("/links/:code/analytics/events", s.requireAuth(), s.analyticsHandler.Events)
+		v1.GET("/links/:code/tags", s.requireAuth(), s.analyticsHandler.ListTags)
+		v1.POST("/links/:code/tags", s.requireAuth(), s.analyticsHandler.CreateTag)
+		v1.PUT("/links/:code/tags/:tagId", s.requireAuth(), s.analyticsHandler.UpdateTag)
+		v1.DELETE("/links/:code/tags/:tagId", s.requireAuth(), s.analyticsHandler.DeleteTag)
 	}
 }
 
@@ -134,3 +148,5 @@ func LoadJWTFromEnvironment() (*auth.JWT, error) {
 	}
 	return auth.Load(privatePath, publicPath)
 }
+
+//

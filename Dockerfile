@@ -14,3 +14,4 @@ COPY --from=build /out/api ./api
 COPY --from=build /out/seed ./seed
 EXPOSE 8081
 CMD ["/opt/app/api"]
+#

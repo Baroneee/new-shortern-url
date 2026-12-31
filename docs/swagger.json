@@ -27,6 +27,7 @@
                         "in": "path",
                         "required": true
                     }
+
                 ],
                 "responses": {
                     "302": {
@@ -37,6 +38,67 @@
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/analytics/tags": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Counts are based on current tags, not historical tags at click time.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "analytics"
+                ],
+                "summary": "Group clicks by current link tags",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Start time in RFC3339",
+                        "name": "from",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "End time in RFC3339",
+                        "name": "to",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "default": true,
+                        "description": "Only human traffic",
+                        "name": "humanOnly",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "array",
+                                "items": {
+                                    "$ref": "#/definitions/service.AnalyticsTagBreakdown"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
                         "schema": {
                             "type": "object",
                             "additionalProperties": {
@@ -93,6 +155,18 @@
                         "type": "string",
                         "description": "Filter by original URL",
                         "name": "url",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Exact tag key",
+                        "name": "tagKey",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Exact tag value; when combined with tagKey, both must match the same tag",
+                        "name": "tagValue",
                         "in": "query"
                     }
                 ],
@@ -456,6 +530,90 @@
                 }
             }
         },
+        "/v1/links/{code}/analytics/events": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "analytics"
+                ],
+                "summary": "List analytics events for a link",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Short-link code",
+                        "name": "code",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "default": 1,
+                        "description": "Page",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "default": 20,
+                        "description": "Page size, maximum 100",
+                        "name": "pageSize",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Start time in RFC3339",
+                        "name": "from",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "End time in RFC3339",
+                        "name": "to",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "default": true,
+                        "description": "Only human traffic",
+                        "name": "humanOnly",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/service.AnalyticsEventPage"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/v1/links/{code}/analytics/geo": {
             "get": {
                 "security": [
@@ -721,6 +879,19 @@
                         "description": "Include only human traffic",
                         "name": "humanOnly",
                         "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "source",
+                            "medium",
+                            "campaign",
+                            "term",
+                            "content"
+                        ],
+                        "type": "string",
+                        "description": "Optional UTM dimension",
+                        "name": "utmDimension",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -733,6 +904,259 @@
                                 "items": {
                                     "$ref": "#/definitions/service.AnalyticsDimension"
                                 }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/links/{code}/tags": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "links"
+                ],
+                "summary": "List link tags",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Short-link code",
+                        "name": "code",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "array",
+                                "items": {
+                                    "$ref": "#/definitions/model.LinkTag"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "links"
+                ],
+                "summary": "Create an owned link tag",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Short-link code",
+                        "name": "code",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Tag key and value",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handler.analyticsTagRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/model.LinkTag"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/links/{code}/tags/{tagId}": {
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "links"
+                ],
+                "summary": "Replace an owned link tag",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Short-link code",
+                        "name": "code",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Tag UUID",
+                        "name": "tagId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Tag key and value",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handler.analyticsTagRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/model.LinkTag"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "links"
+                ],
+                "summary": "Delete an owned link tag",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Short-link code",
+                        "name": "code",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Tag UUID",
+                        "name": "tagId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
                             }
                         }
                     },
@@ -999,6 +1423,23 @@
         }
     },
     "definitions": {
+        "handler.analyticsTagRequest": {
+            "type": "object",
+            "required": [
+                "key",
+                "value"
+            ],
+            "properties": {
+                "key": {
+                    "type": "string",
+                    "maxLength": 64
+                },
+                "value": {
+                    "type": "string",
+                    "maxLength": 255
+                }
+            }
+        },
         "handler.createLinkRequest": {
             "type": "object",
             "required": [
@@ -1095,6 +1536,100 @@
                 }
             }
         },
+        "model.LinkClickEvent": {
+            "type": "object",
+            "properties": {
+                "botCategory": {
+                    "type": "string"
+                },
+                "browser": {
+                    "type": "string"
+                },
+                "browserVersion": {
+                    "type": "string"
+                },
+                "channel": {
+                    "type": "string"
+                },
+                "city": {
+                    "type": "string"
+                },
+                "clickedAt": {
+                    "type": "string"
+                },
+                "countryCode": {
+                    "type": "string"
+                },
+                "createdAt": {
+                    "type": "string"
+                },
+                "deviceType": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "isHuman": {
+                    "type": "boolean"
+                },
+                "isInAppBrowser": {
+                    "type": "boolean"
+                },
+                "isUnique": {
+                    "type": "boolean"
+                },
+                "operatingSystem": {
+                    "type": "string"
+                },
+                "operatingSystemVersion": {
+                    "type": "string"
+                },
+                "referrerHost": {
+                    "type": "string"
+                },
+                "region": {
+                    "type": "string"
+                },
+                "shortLinkId": {
+                    "type": "string"
+                },
+                "utmCampaign": {
+                    "type": "string"
+                },
+                "utmContent": {
+                    "type": "string"
+                },
+                "utmMedium": {
+                    "type": "string"
+                },
+                "utmSource": {
+                    "type": "string"
+                },
+                "utmTerm": {
+                    "type": "string"
+                }
+            }
+        },
+        "model.LinkTag": {
+            "type": "object",
+            "properties": {
+                "createdAt": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "key": {
+                    "type": "string"
+                },
+                "shortLinkId": {
+                    "type": "string"
+                },
+                "value": {
+                    "type": "string"
+                }
+            }
+        },
         "model.ShortLink": {
             "type": "object",
             "properties": {
@@ -1135,16 +1670,39 @@
                 }
             }
         },
+        "service.AnalyticsEventPage": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/model.LinkClickEvent"
+                    }
+                },
+                "pagination": {
+                    "$ref": "#/definitions/service.LinkPagination"
+                }
+            }
+        },
         "service.AnalyticsOverview": {
             "type": "object",
             "properties": {
                 "botClicks": {
                     "type": "integer"
                 },
+                "firstClickEver": {
+                    "type": "string"
+                },
+                "firstClickInRange": {
+                    "type": "string"
+                },
                 "firstClickedAt": {
                     "type": "string"
                 },
                 "humanClicks": {
+                    "type": "integer"
+                },
+                "timeToFirstEverSeconds": {
                     "type": "integer"
                 },
                 "timeToFirstSeconds": {
@@ -1155,6 +1713,20 @@
                 },
                 "uniqueClicks": {
                     "type": "integer"
+                }
+            }
+        },
+        "service.AnalyticsTagBreakdown": {
+            "type": "object",
+            "properties": {
+                "clicks": {
+                    "type": "integer"
+                },
+                "key": {
+                    "type": "string"
+                },
+                "value": {
+                    "type": "string"
                 }
             }
         },

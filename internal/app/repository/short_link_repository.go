@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 
-	"github.com/Baroneee/new-shortern-url/internal/app/service"
 	"github.com/Baroneee/new-shortern-url/internal/app/model"
+	"github.com/Baroneee/new-shortern-url/internal/app/service"
 	"gorm.io/gorm"
 )
 
@@ -43,6 +43,16 @@ func (r *shortLinkRepository) Search(ctx context.Context, input service.LinkSear
 	if input.URL != "" {
 		base = base.Where("original_url ILIKE ?", "%"+input.URL+"%")
 	}
+	if input.TagKey != "" || input.TagValue != "" {
+		tags := r.db.WithContext(ctx).Table("link_tags").Select("1").Where("link_tags.short_link_id = short_links.id")
+		if input.TagKey != "" {
+			tags = tags.Where("link_tags.key = ?", input.TagKey)
+		}
+		if input.TagValue != "" {
+			tags = tags.Where("link_tags.value = ?", input.TagValue)
+		}
+		base = base.Where("EXISTS (?)", tags)
+	}
 
 	var total int64
 	if err := base.Count(&total).Error; err != nil {
@@ -63,3 +73,5 @@ func (r *shortLinkRepository) Update(ctx context.Context, currentCode, userID st
 	}
 	return result.RowsAffected > 0, result.Error
 }
+
+//
