@@ -42,6 +42,8 @@ type LinkSearchInput struct {
 	Code     string
 	Label    string
 	URL      string
+	TagKey   string
+	TagValue string
 	UserID   string
 	Role     string
 }
@@ -142,6 +144,7 @@ func (s *linkService) Search(ctx context.Context, input LinkSearchInput) (*LinkS
 	links, total, err := s.links.Search(ctx, LinkSearchInput{
 		Page: input.Page, PageSize: input.PageSize,
 		Code: strings.TrimSpace(input.Code), Label: strings.TrimSpace(input.Label), URL: strings.TrimSpace(input.URL),
+		TagKey: strings.TrimSpace(input.TagKey), TagValue: strings.TrimSpace(input.TagValue),
 		UserID: input.UserID, Role: input.Role,
 	})
 	if err != nil {
@@ -193,3 +196,5 @@ func generateCode(length int) (string, error) {
 	}
 	return string(code), nil
 }
+
+//

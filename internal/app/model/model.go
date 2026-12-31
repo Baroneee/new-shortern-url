@@ -122,3 +122,4 @@ func (t *LinkTag) BeforeCreate(tx *gorm.DB) error {
 	}
 	return nil
 }
+//

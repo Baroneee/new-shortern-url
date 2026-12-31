@@ -5,8 +5,8 @@ import (
 	"errors"
 	"time"
 
-	"github.com/Baroneee/new-shortern-url/internal/app/service"
 	"github.com/Baroneee/new-shortern-url/internal/app/model"
+	"github.com/Baroneee/new-shortern-url/internal/app/service"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -70,12 +70,35 @@ func (r *analyticsRepository) Overview(ctx context.Context, query service.Analyt
 	}
 	if !first.ClickedAt.IsZero() {
 		overview.FirstClickedAt = &first.ClickedAt
+		overview.FirstClickInRange = &first.ClickedAt
 		var link model.ShortLink
-		if err := r.db.WithContext(ctx).Where("code = ?", query.Code).Select("created_at").First(&link).Error; err == nil {
-			seconds := int64(first.ClickedAt.Sub(link.CreatedAt).Seconds())
-			if seconds >= 0 {
-				overview.TimeToFirstSeconds = &seconds
-			}
+		if err := r.db.WithContext(ctx).Where("code = ?", query.Code).Select("created_at").First(&link).Error; err != nil {
+			return nil, err
+		}
+		seconds := int64(first.ClickedAt.Sub(link.CreatedAt).Seconds())
+		if seconds >= 0 {
+			overview.TimeToFirstSeconds = &seconds
+		}
+	}
+	allTimeQuery := query
+	allTimeQuery.From = time.Time{}
+	allTimeQuery.To = time.Time{}
+	allTime, err := r.analyticsBase(ctx, allTimeQuery)
+	if err != nil {
+		return nil, err
+	}
+	var earliest struct{ ClickedAt time.Time }
+	if err := allTime.Select("clicked_at").Order("clicked_at ASC").Limit(1).Scan(&earliest).Error; err != nil {
+		return nil, err
+	}
+	if !earliest.ClickedAt.IsZero() {
+		overview.FirstClickEver = &earliest.ClickedAt
+		var link model.ShortLink
+		if err := r.db.WithContext(ctx).Where("code = ?", query.Code).Select("created_at").First(&link).Error; err != nil {
+			return nil, err
+		}
+		if seconds := int64(earliest.ClickedAt.Sub(link.CreatedAt).Seconds()); seconds >= 0 {
+			overview.TimeToFirstEverSeconds = &seconds
 		}
 	}
 	return overview, nil
@@ -92,7 +115,7 @@ func (r *analyticsRepository) TimeSeries(ctx context.Context, query service.Anal
 	}
 
 	var points []service.AnalyticsTimePoint
-	selectExpression := "date_trunc('" + bucketInterval + "', clicked_at) AS bucket, " +
+	selectExpression := "date_trunc('" + bucketInterval + "', clicked_at AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' AS bucket, " +
 		"COUNT(*) AS total_clicks, " +
 		"COUNT(*) FILTER (WHERE is_human = TRUE) AS human_clicks, " +
 		"COUNT(*) FILTER (WHERE is_human = FALSE) AS bot_clicks, " +
@@ -108,7 +131,22 @@ func (r *analyticsRepository) Channels(ctx context.Context, query service.Analyt
 }
 
 func (r *analyticsRepository) UTM(ctx context.Context, query service.AnalyticsQuery) ([]service.AnalyticsDimension, error) {
-	return r.dimension(ctx, query, "CONCAT_WS('/', NULLIF(utm_source, ''), NULLIF(utm_medium, ''), NULLIF(utm_campaign, ''))")
+	expressions := map[string]string{
+		"source":   "COALESCE(NULLIF(utm_source, ''), 'Unknown')",
+		"medium":   "COALESCE(NULLIF(utm_medium, ''), 'Unknown')",
+		"campaign": "COALESCE(NULLIF(utm_campaign, ''), 'Unknown')",
+		"term":     "COALESCE(NULLIF(utm_term, ''), 'Unknown')",
+		"content":  "COALESCE(NULLIF(utm_content, ''), 'Unknown')",
+	}
+	expression := "CONCAT_WS('/', NULLIF(utm_source, ''), NULLIF(utm_medium, ''), NULLIF(utm_campaign, ''))"
+	if query.UTMDimension != "" {
+		var ok bool
+		expression, ok = expressions[query.UTMDimension]
+		if !ok {
+			return nil, errors.New("invalid UTM dimension")
+		}
+	}
+	return r.dimension(ctx, query, expression)
 }
 
 func (r *analyticsRepository) Geo(ctx context.Context, query service.AnalyticsQuery) ([]service.AnalyticsDimension, error) {
@@ -147,6 +185,16 @@ func (r *analyticsRepository) RecordRedirect(ctx context.Context, event *model.L
 			return result.Error
 		}
 		event.IsUnique = result.RowsAffected == 1
+		if !event.IsUnique {
+			if err := tx.Model(&model.LinkUniqueVisitor{}).
+				Where("short_link_id = ? AND visitor_hash = ? AND seen_date = ?", visitor.ShortLinkID, visitor.VisitorHash, seenDate).
+				Updates(map[string]interface{}{
+					"first_seen_at": gorm.Expr("LEAST(first_seen_at, ?)", event.ClickedAt),
+					"last_seen_at":  gorm.Expr("GREATEST(last_seen_at, ?)", event.ClickedAt),
+				}).Error; err != nil {
+				return err
+			}
+		}
 
 		if err := tx.Create(event).Error; err != nil {
 			return err
@@ -186,3 +234,5 @@ func (r *analyticsRepository) RecordRedirect(ctx context.Context, event *model.L
 		}).Create(&metric).Error
 	})
 }
+
+//

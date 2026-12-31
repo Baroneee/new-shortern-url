@@ -1,5 +1,17 @@
 basePath: /
 definitions:
+  handler.analyticsTagRequest:
+    properties:
+      key:
+        maxLength: 64
+        type: string
+      value:
+        maxLength: 255
+        type: string
+    required:
+    - key
+    - value
+    type: object
   handler.createLinkRequest:
     properties:
       customCode:
@@ -69,6 +81,68 @@ definitions:
         maxLength: 254
         type: string
     type: object
+  model.LinkClickEvent:
+    properties:
+      botCategory:
+        type: string
+      browser:
+        type: string
+      browserVersion:
+        type: string
+      channel:
+        type: string
+      city:
+        type: string
+      clickedAt:
+        type: string
+      countryCode:
+        type: string
+      createdAt:
+        type: string
+      deviceType:
+        type: string
+      id:
+        type: string
+      isHuman:
+        type: boolean
+      isInAppBrowser:
+        type: boolean
+      isUnique:
+        type: boolean
+      operatingSystem:
+        type: string
+      operatingSystemVersion:
+        type: string
+      referrerHost:
+        type: string
+      region:
+        type: string
+      shortLinkId:
+        type: string
+      utmCampaign:
+        type: string
+      utmContent:
+        type: string
+      utmMedium:
+        type: string
+      utmSource:
+        type: string
+      utmTerm:
+        type: string
+    type: object
+  model.LinkTag:
+    properties:
+      createdAt:
+        type: string
+      id:
+        type: string
+      key:
+        type: string
+      shortLinkId:
+        type: string
+      value:
+        type: string
+    type: object
   model.ShortLink:
     properties:
       code:
@@ -95,13 +169,28 @@ definitions:
       name:
         type: string
     type: object
+  service.AnalyticsEventPage:
+    properties:
+      data:
+        items:
+          $ref: '#/definitions/model.LinkClickEvent'
+        type: array
+      pagination:
+        $ref: '#/definitions/service.LinkPagination'
+    type: object
   service.AnalyticsOverview:
     properties:
       botClicks:
         type: integer
+      firstClickEver:
+        type: string
+      firstClickInRange:
+        type: string
       firstClickedAt:
         type: string
       humanClicks:
+        type: integer
+      timeToFirstEverSeconds:
         type: integer
       timeToFirstSeconds:
         type: integer
@@ -109,6 +198,15 @@ definitions:
         type: integer
       uniqueClicks:
         type: integer
+    type: object
+  service.AnalyticsTagBreakdown:
+    properties:
+      clicks:
+        type: integer
+      key:
+        type: string
+      value:
+        type: string
     type: object
   service.AnalyticsTimePoint:
     properties:
@@ -176,6 +274,46 @@ paths:
       summary: Redirect a short link
       tags:
       - links
+  /v1/analytics/tags:
+    get:
+      description: Counts are based on current tags, not historical tags at click
+        time.
+      parameters:
+      - description: Start time in RFC3339
+        in: query
+        name: from
+        type: string
+      - description: End time in RFC3339
+        in: query
+        name: to
+        type: string
+      - default: true
+        description: Only human traffic
+        in: query
+        name: humanOnly
+        type: boolean
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              items:
+                $ref: '#/definitions/service.AnalyticsTagBreakdown'
+              type: array
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Group clicks by current link tags
+      tags:
+      - analytics
   /v1/links:
     get:
       description: Users see only their own links. Admins see links from all users.
@@ -202,6 +340,15 @@ paths:
       - description: Filter by original URL
         in: query
         name: url
+        type: string
+      - description: Exact tag key
+        in: query
+        name: tagKey
+        type: string
+      - description: Exact tag value; when combined with tagKey, both must match the
+          same tag
+        in: query
+        name: tagValue
         type: string
       produces:
       - application/json
@@ -373,6 +520,61 @@ paths:
       summary: Get short-link device breakdown
       tags:
       - analytics
+  /v1/links/{code}/analytics/events:
+    get:
+      parameters:
+      - description: Short-link code
+        in: path
+        name: code
+        required: true
+        type: string
+      - default: 1
+        description: Page
+        in: query
+        name: page
+        type: integer
+      - default: 20
+        description: Page size, maximum 100
+        in: query
+        name: pageSize
+        type: integer
+      - description: Start time in RFC3339
+        in: query
+        name: from
+        type: string
+      - description: End time in RFC3339
+        in: query
+        name: to
+        type: string
+      - default: true
+        description: Only human traffic
+        in: query
+        name: humanOnly
+        type: boolean
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/service.AnalyticsEventPage'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: List analytics events for a link
+      tags:
+      - analytics
   /v1/links/{code}/analytics/geo:
     get:
       parameters:
@@ -540,6 +742,16 @@ paths:
         in: query
         name: humanOnly
         type: boolean
+      - description: Optional UTM dimension
+        enum:
+        - source
+        - medium
+        - campaign
+        - term
+        - content
+        in: query
+        name: utmDimension
+        type: string
       produces:
       - application/json
       responses:
@@ -562,6 +774,168 @@ paths:
       summary: Get short-link UTM breakdown
       tags:
       - analytics
+  /v1/links/{code}/tags:
+    get:
+      parameters:
+      - description: Short-link code
+        in: path
+        name: code
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              items:
+                $ref: '#/definitions/model.LinkTag'
+              type: array
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: List link tags
+      tags:
+      - links
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Short-link code
+        in: path
+        name: code
+        required: true
+        type: string
+      - description: Tag key and value
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handler.analyticsTagRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            additionalProperties:
+              $ref: '#/definitions/model.LinkTag'
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Create an owned link tag
+      tags:
+      - links
+  /v1/links/{code}/tags/{tagId}:
+    delete:
+      parameters:
+      - description: Short-link code
+        in: path
+        name: code
+        required: true
+        type: string
+      - description: Tag UUID
+        in: path
+        name: tagId
+        required: true
+        type: string
+      responses:
+        "204":
+          description: No Content
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Delete an owned link tag
+      tags:
+      - links
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: Short-link code
+        in: path
+        name: code
+        required: true
+        type: string
+      - description: Tag UUID
+        in: path
+        name: tagId
+        required: true
+        type: string
+      - description: Tag key and value
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handler.analyticsTagRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              $ref: '#/definitions/model.LinkTag'
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Conflict
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Replace an owned link tag
+      tags:
+      - links
   /v1/links/redirect/{code}:
     get:
       description: Public redirect. Records engagement metadata without exposing analytics
@@ -798,3 +1172,4 @@ securityDefinitions:
     name: Authorization
     type: apiKey
 swagger: "2.0"
+#

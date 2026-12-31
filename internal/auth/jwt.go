@@ -129,3 +129,4 @@ func (j *JWT) Validate(token string) (Claims, error) {
 	}
 	return claims, nil
 }
+//

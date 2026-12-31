@@ -244,7 +244,7 @@ func main() {
 				hash := sha256.Sum256([]byte(visitorSource))
 				visitorHash := hex.EncodeToString(hash[:])
 
-				uniqueKey := link.ID + "|" + visitorHash
+				uniqueKey := link.ID + "|" + visitorHash + "|" + seenDate.Format("2006-01-02")
 				isUnique := !uniqueVisitors[uniqueKey]
 				if isUnique {
 					uniqueVisitors[uniqueKey] = true
@@ -255,29 +255,6 @@ func main() {
 						FirstSeenAt: clickedAt,
 						LastSeenAt:  clickedAt,
 					})
-				} else {
-					foundVisitorRow := false
-					for visitorIndex := range visitors {
-						if visitors[visitorIndex].ShortLinkID == link.ID && visitors[visitorIndex].VisitorHash == visitorHash && visitors[visitorIndex].SeenDate.Equal(seenDate) {
-							foundVisitorRow = true
-							if clickedAt.After(visitors[visitorIndex].LastSeenAt) {
-								visitors[visitorIndex].LastSeenAt = clickedAt
-							}
-							if clickedAt.Before(visitors[visitorIndex].FirstSeenAt) {
-								visitors[visitorIndex].FirstSeenAt = clickedAt
-							}
-							break
-						}
-					}
-					if !foundVisitorRow {
-						visitors = append(visitors, model.LinkUniqueVisitor{
-							ShortLinkID: link.ID,
-							VisitorHash: visitorHash,
-							SeenDate:    seenDate,
-							FirstSeenAt: clickedAt,
-							LastSeenAt:  clickedAt,
-						})
-					}
 				}
 
 				geos := []struct{ country, region, city string }{
@@ -434,3 +411,4 @@ func envInt(key string, fallback int) int {
 	}
 	return parsed
 }
+//

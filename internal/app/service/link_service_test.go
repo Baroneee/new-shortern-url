@@ -92,3 +92,4 @@ func TestSearchAppliesDefaultsTrimsFiltersAndCalculatesPages(t *testing.T) {
 		t.Fatalf("total pages = %d, want 2", result.Pagination.TotalPages)
 	}
 }
+//

@@ -13,14 +13,15 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	_ "github.com/Baroneee/new-shortern-url/docs"
 	"github.com/Baroneee/new-shortern-url/internal/app/handler"
+	"github.com/Baroneee/new-shortern-url/internal/app/model"
 	"github.com/Baroneee/new-shortern-url/internal/app/repository"
 	"github.com/Baroneee/new-shortern-url/internal/app/service"
 	"github.com/Baroneee/new-shortern-url/internal/server"
-	"github.com/Baroneee/new-shortern-url/internal/app/model"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 )
@@ -54,14 +55,27 @@ func main() {
 	userService := service.NewUserService(userRepository, revokedRepository, jwt)
 	linkService := service.NewLinkService(linkRepository)
 	analyticsService := service.NewAnalyticsService(analyticsRepository)
+	if err := handler.ValidatePublicBaseURL(os.Getenv("PUBLIC_BASE_URL")); err != nil {
+		log.Fatalf("configure public URL: %v", err)
+	}
 	userHandler := handler.NewUserHandler(userService)
 	linkHandler := handler.NewLinkHandler(linkService, analyticsRepository)
-	analyticsHandler := handler.NewAnalyticsHandler(analyticsService)
+	analyticsHandler := handler.NewAnalyticsHandler(analyticsService, analyticsRepository)
 
 	port := env("APP_PORT", "8081")
+	apiServer := server.New(jwt, userRepository, revokedRepository, userHandler, linkHandler, analyticsHandler)
+	if value := strings.TrimSpace(os.Getenv("TRUSTED_PROXIES")); value != "" {
+		proxies := strings.Split(value, ",")
+		for i := range proxies {
+			proxies[i] = strings.TrimSpace(proxies[i])
+		}
+		if err := apiServer.ConfigureTrustedProxies(proxies); err != nil {
+			log.Fatalf("configure trusted proxies: %v", err)
+		}
+	}
 	httpServer := &http.Server{
 		Addr:              ":" + port,
-		Handler:           server.New(jwt, userRepository, revokedRepository, userHandler, linkHandler, analyticsHandler),
+		Handler:           apiServer,
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	log.Printf("API listening on :%s", port)
@@ -76,3 +90,5 @@ func env(key, fallback string) string {
 	}
 	return fallback
 }
+
+//

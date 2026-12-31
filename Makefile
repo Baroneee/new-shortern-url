@@ -17,4 +17,5 @@ docker-build:
 	docker compose build
 
 swagger:
-	go run github.com/swaggo/swag/cmd/swag@v1.16.6 init --parseInternal -g main.go -d ./cmd/api,./internal/app/handler,./internal/app/service,./model --output docs
+	go run github.com/swaggo/swag/cmd/swag@v1.16.6 init --parseInternal -g main.go -d ./cmd/api,./internal/app/handler,./internal/app/service,./internal/app/model --output docs
+#

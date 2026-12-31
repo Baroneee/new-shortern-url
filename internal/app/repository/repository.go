@@ -49,3 +49,4 @@ func (r *revokedTokenRepository) IsRevoked(ctx context.Context, jti string, now 
 		Where("jti = ? AND expires_at > ?", jti, now).Count(&count).Error
 	return count > 0, err
 }
+//
