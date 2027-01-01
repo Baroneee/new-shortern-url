@@ -6,20 +6,16 @@ Customer Analytics records metadata about successful short-link redirects and
 provides protected APIs for exploring the recorded traffic. It helps a link owner
 or an administrator understand:
 
-| Capability    | Current behavior                                                                             | Important limitation                                                                  |
-| ------------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| Click capture | Records a raw event, daily visitor and daily metric in one transaction.                      | Best-effort asynchronous capture; a 302 does not guarantee a recorded event.          |
-| Overview      | Total, human, bot, distinct visitor hashes and first-click timing.                           | Unique is an estimate, scoped to the link and selected filter.                        |
-| Time-series   | UTC hour, day or week counts, including empty buckets.                                       | The read queries raw events, not the daily metric table.                              |
-| Attribution   | Channel and UTM breakdowns based on metadata stored at capture.                              | UA/referrer/UTM rules are heuristic; no QR-specific detection.                        |
-| Geography     | Country breakdown endpoint; absent country is `Unknown`.                                     | GeoIP enrichment is not implemented; `geoAvailable` is `false`.                       |
-| Device        | Device, OS and browser breakdown; raw events also contain selected versions and in-app flag. | User-Agent parsing is heuristic and incomplete.                                       |
-| Event list    | Filtered, paginated raw-event details.                                                       | Sensitive fields are hidden from JSON, but remaining metadata can still be sensitive. |
-| Tags          | Link tag CRUD and click counts grouped by current tag.                                       | Tag history is not captured; one click can count in several groups.                   |
-
-Out of scope in the current implementation: conversion/revenue tracking,
-cross-device identity resolution, durable ingestion queues, automatic analytics
-retention jobs, GeoIP enrichment, and pre-aggregated dashboard reads.
+| Capability    | Current behavior                                                                             |
+| ------------- | -------------------------------------------------------------------------------------------- |
+| Click capture | Records a raw event, daily visitor and daily metric in one transaction.                      |
+| Overview      | Total, human, bot, distinct visitor hashes and first-click timing.                           |
+| Time-series   | UTC hour, day or week counts, including empty buckets.                                       |
+| Attribution   | Channel and UTM breakdowns based on metadata stored at capture.                              |
+| Geography     | Country breakdown endpoint; absent country is `Unknown`.                                     |
+| Device        | Device, OS and browser breakdown; raw events also contain selected versions and in-app flag. |
+| Event list    | Filtered, paginated raw-event details.                                                       |
+| Tags          | Link tag CRUD and click counts grouped by current tag.                                       |
 
 ### 1.1 Architecture and responsibilities
 
@@ -145,13 +141,6 @@ erDiagram
     }
 ```
 
-The diagram shows **logical relationships**, not a claim that foreign-key
-constraints or cascade deletion exist for the analytics tables. The current
-analytics models contain link ID fields but no GORM association that declares
-those foreign keys. Inspect the actual database schema before relying on
-constraints, indexes or deletion behavior; `AutoMigrate` and existing database
-history can differ. `short_links` is abbreviated to fields relevant here.
-
 | Entity                                                    | Purpose and rationale                                                                                                                                                                                                                                  |
 | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | [`ShortLink`](../internal/app/model/model.go#L33)         | Stable link ID joins analytics to an owner, code, destination, creation time and expiry. Code can change without rewriting analytics rows.                                                                                                             |
@@ -170,13 +159,6 @@ before storage, but the remaining path may still contain sensitive information.
 
 ### 3.2 Indexes defined by the current model
 
-The following columns are derived from the exact GORM tags in
-[`model.go`](../internal/app/model/model.go#L33), not inferred from index
-names. Primary keys and unique indexes normally have backing indexes in
-PostgreSQL. An index _may_ assist a query; actual use depends on data and the
-planner. Confirm the deployed schema with DBeaver or `pg_indexes` and measure
-with `EXPLAIN (ANALYZE, BUFFERS)`.
-
 | Table                  | Model-defined key/index                                                                           | Purpose / trade-off                                                                                                                    |
 | ---------------------- | ------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
 | `short_links`          | PK `id`; unique `code`; indexes `user_id`, `expires_at`                                           | Exact code lookup for redirect and analytics authorization; owner scoping. Expiry index is not used by the current code lookup filter. |
@@ -188,12 +170,6 @@ with `EXPLAIN (ANALYZE, BUFFERS)`.
 | `link_unique_visitors` | PK `(short_link_id, visitor_hash, seen_date)`; `idx_unique_visitor_link_seen` on the same columns | PK enforces daily deduplication; the additional index duplicates its column sequence and adds write/storage overhead.                  |
 | `link_daily_metrics`   | PK `(short_link_id, date)`                                                                        | Enforces one daily row and supports the upsert conflict target. A hot link/day can contend on this row.                                |
 | `link_tags`            | PK `id`; index `short_link_id`; unique `idx_link_tag (short_link_id, key, value)`                 | Link-local listing and duplicate prevention; the standalone link index overlaps the unique index's leading column.                     |
-
-There is no model-defined UTM composite index. The names above are **not**
-evidence that a composite includes a link ID or timestamp. Additional indexes
-could help particular workloads but would increase write cost; measure before
-proposing or applying them. Existing databases can retain indexes from earlier
-schema versions, so the model is not a complete deployed-schema inventory.
 
 ## 4. Shared API rules
 
@@ -248,7 +224,7 @@ sequenceDiagram
     H->>L: Look up code
     L-->>H: Link or error
     alt Missing or expired
-        H-->>V: 404; no event
+        H-->>V: 404 - no event
     else Valid
         alt Recorder configured
             H->>H: Build timestamp, visitor hash and dimensions
@@ -265,7 +241,7 @@ sequenceDiagram
         else Recorder not configured
             H->>H: Skip capture
         end
-        H-->>V: 302 Location; do not wait for write
+        H-->>V: 302 Location - do not wait for write
     end
 ```
 
@@ -297,7 +273,7 @@ sequenceDiagram
     H->>H: Validate time range and humanOnly
     H->>R: Overview(query, identity)
     R->>D: Resolve link and verify owner/admin
-    R->>D: Count total, human, distinct hashes; find first in range
+    R->>D: Count total, human, distinct hashes and find first in range
     R->>D: Find first all-time with same humanOnly
     R-->>H: Counts and first-click fields
     H-->>C: Overview JSON
@@ -324,7 +300,7 @@ sequenceDiagram
     participant R as Analytics repository
     participant D as PostgreSQL
     C->>S: Validated query, interval
-    S->>S: Normalize UTC bucket bounds; enforce limit
+    S->>S: Normalize UTC bucket bounds and enforce limit
     S->>R: TimeSeries(query)
     R->>D: Group raw events by UTC bucket
     D-->>R: Total, human, bot, distinct hashes
@@ -348,7 +324,7 @@ sequenceDiagram
     participant C as Owner / admin
     V->>H: Redirect with Referer and User-Agent
     H->>H: Parse destination UTM and referrer host
-    H->>H: Prefer recognized UTM medium; else classify host
+    H->>H: Prefer recognized UTM medium or classify host
     H->>D: Store channel and UTM fields in event
     C->>D: Protected channel or UTM query via API
     D-->>C: Counts by name
@@ -413,7 +389,7 @@ sequenceDiagram
     C->>H: GET events with filters and pagination
     H->>H: Validate filters, page and pageSize
     H->>R: ListEvents(query, page, pageSize)
-    R->>D: Check access; count and fetch matching events
+    R->>D: Check access and count and fetch matching events
     D-->>R: Page ordered by clicked_at DESC, id DESC
     R-->>H: data and pagination
     H-->>C: JSON with hash/referrer excluded
@@ -438,7 +414,7 @@ sequenceDiagram
     R->>D: Read or modify current tag
     C->>H: GET /v1/analytics/tags with filters
     H->>R: TagBreakdown(query, identity)
-    R->>D: Join visible links and current tags; left join filtered events
+    R->>D: Join visible links and current tags with a left join to filtered events
     D-->>C: Counts grouped by tag key/value
 ```
 
@@ -448,21 +424,3 @@ key/value; duplicate pair on the same link returns 409. Tag ID is a UUID.
 zero-click current tags through a left join. A tag change affects the
 interpretation of historical clicks because there is no tag-at-click snapshot.
 One link with multiple tags contributes each of its clicks to each tag group.
-
-## 6. Operational notes and verification
-
-- Set `TRUSTED_PROXIES` only to proxies actually trusted to supply forwarding
-  headers; otherwise IP-based visitor estimates can be wrong or spoofed.
-- Set a stable `VISITOR_HASH_SECRET` securely. Hashes are pseudonymous, not
-  anonymous; configure access, retention and deletion policies appropriate to
-  the deployment. No automated analytics retention/deletion workflow is
-  implemented here.
-- Capture is best-effort and in-memory; monitor log drops/errors. A successful
-  redirect or a database-only benchmark is not an end-to-end ingestion guarantee.
-- PostgreSQL integration tests require a **disposable** database named
-  `analytics_integration_*` via `ANALYTICS_TEST_DATABASE_URL`. See
-  [integration tests](../internal/app/repository/analytics_integration_test.go),
-  [handler tests](../internal/app/handler/analytics_handler_test.go),
-  [service tests](../internal/app/service/analytics_service_test.go), and
-  [performance scenarios](../cmd/seed/ANALYTICS_SCENARIOS.md). Run
-  `go test ./...` for the regular suite; integration tests skip without the DSN.
